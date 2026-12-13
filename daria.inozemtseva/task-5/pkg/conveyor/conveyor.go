@@ -12,9 +12,9 @@ const Undefined = "undefined"
 var ErrChanNotFound = errors.New("chan not found")
 
 type Conveyor interface {
-	RegisterDecorator(fn func(context.Context, chan string, chan string) error, input, output string)
-	RegisterMultiplexer(fn func(context.Context, []chan string, chan string) error, inputs []string, output string)
-	RegisterSeparator(fn func(context.Context, chan string, []chan string) error, input string, outputs []string)
+	RegisterDecorator(handlerFunc func(context.Context, chan string, chan string) error, input, output string)
+	RegisterMultiplexer(handlerFunc func(context.Context, []chan string, chan string) error, inputs []string, output string)
+	RegisterSeparator(handlerFunc func(context.Context, chan string, []chan string) error, input string, outputs []string)
 	Run(ctx context.Context) error
 	Send(input string, data string) error
 	Recv(output string) (string, error)
@@ -51,19 +51,19 @@ func (c *conveyor) getChan(name string) chan string {
 }
 
 func (c *conveyor) RegisterDecorator(
-	fn func(context.Context, chan string, chan string) error,
+	handlerFunc func(context.Context, chan string, chan string) error,
 	input, output string,
 ) {
 	inputChannel := c.getChan(input)
 	outputChannel := c.getChan(output)
 
 	c.workers = append(c.workers, func(ctx context.Context) error {
-		return fn(ctx, inputChannel, outputChannel)
+		return handlerFunc(ctx, inputChannel, outputChannel)
 	})
 }
 
 func (c *conveyor) RegisterSeparator(
-	fn func(context.Context, chan string, []chan string) error,
+	handlerFunc func(context.Context, chan string, []chan string) error,
 	input string, outputs []string,
 ) {
 	inputChannel := c.getChan(input)
@@ -74,12 +74,12 @@ func (c *conveyor) RegisterSeparator(
 	}
 
 	c.workers = append(c.workers, func(ctx context.Context) error {
-		return fn(ctx, inputChannel, outputChannels)
+		return handlerFunc(ctx, inputChannel, outputChannels)
 	})
 }
 
 func (c *conveyor) RegisterMultiplexer(
-	fn func(context.Context, []chan string, chan string) error,
+	handlerFunc func(context.Context, []chan string, chan string) error,
 	inputs []string, output string,
 ) {
 	inputChannels := make([]chan string, len(inputs))
@@ -91,7 +91,7 @@ func (c *conveyor) RegisterMultiplexer(
 	outputChannel := c.getChan(output)
 
 	c.workers = append(c.workers, func(ctx context.Context) error {
-		return fn(ctx, inputChannels, outputChannel)
+		return handlerFunc(ctx, inputChannels, outputChannel)
 	})
 }
 
@@ -124,6 +124,7 @@ func (c *conveyor) Run(ctx context.Context) error {
 		runErr = runCtx.Err()
 	case err := <-errCh:
 		runErr = err
+
 		cancel()
 	}
 
