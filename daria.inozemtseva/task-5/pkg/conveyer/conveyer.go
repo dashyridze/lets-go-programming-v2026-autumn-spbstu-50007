@@ -1,4 +1,4 @@
-package conveyor
+package conveyer
 
 import (
 	"context"
@@ -11,24 +11,33 @@ const Undefined = "undefined"
 
 var ErrChanNotFound = errors.New("chan not found")
 
-type Conveyor interface {
-	RegisterDecorator(handlerFunc func(context.Context, chan string, chan string) error, input, output string)
-	RegisterMultiplexer(handlerFunc func(context.Context, []chan string, chan string) error, inputs []string, output string)
-	RegisterSeparator(handlerFunc func(context.Context, chan string, []chan string) error, input string, outputs []string)
+type Conveyer interface {
+	RegisterDecorator(
+		handlerFunc func(context.Context, chan string, chan string) error,
+		input, output string,
+	)
+	RegisterMultiplexer(
+		handlerFunc func(context.Context, []chan string, chan string) error,
+		inputs []string, output string,
+	)
+	RegisterSeparator(
+		handlerFunc func(context.Context, chan string, []chan string) error,
+		input string, outputs []string,
+	)
 	Run(ctx context.Context) error
 	Send(input string, data string) error
 	Recv(output string) (string, error)
 }
 
-type conveyor struct {
+type conveyer struct {
 	size     int
 	channels map[string]chan string
 	workers  []func(context.Context) error
 	mu       sync.RWMutex
 }
 
-func New(size int) *conveyor {
-	return &conveyor{
+func New(size int) *conveyer {
+	return &conveyer{
 		size:     size,
 		channels: make(map[string]chan string),
 		workers:  nil,
@@ -36,7 +45,7 @@ func New(size int) *conveyor {
 	}
 }
 
-func (c *conveyor) getChan(name string) chan string {
+func (c *conveyer) getChan(name string) chan string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -50,7 +59,7 @@ func (c *conveyor) getChan(name string) chan string {
 	return channel
 }
 
-func (c *conveyor) RegisterDecorator(
+func (c *conveyer) RegisterDecorator(
 	handlerFunc func(context.Context, chan string, chan string) error,
 	input, output string,
 ) {
@@ -62,7 +71,7 @@ func (c *conveyor) RegisterDecorator(
 	})
 }
 
-func (c *conveyor) RegisterSeparator(
+func (c *conveyer) RegisterSeparator(
 	handlerFunc func(context.Context, chan string, []chan string) error,
 	input string, outputs []string,
 ) {
@@ -78,7 +87,7 @@ func (c *conveyor) RegisterSeparator(
 	})
 }
 
-func (c *conveyor) RegisterMultiplexer(
+func (c *conveyer) RegisterMultiplexer(
 	handlerFunc func(context.Context, []chan string, chan string) error,
 	inputs []string, output string,
 ) {
@@ -95,7 +104,7 @@ func (c *conveyor) RegisterMultiplexer(
 	})
 }
 
-func (c *conveyor) Run(ctx context.Context) error {
+func (c *conveyer) Run(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -143,7 +152,7 @@ func (c *conveyor) Run(ctx context.Context) error {
 	return nil
 }
 
-func (c *conveyor) Send(input string, data string) error {
+func (c *conveyer) Send(input string, data string) error {
 	c.mu.RLock()
 	channel, exists := c.channels[input]
 	c.mu.RUnlock()
@@ -157,7 +166,7 @@ func (c *conveyor) Send(input string, data string) error {
 	return nil
 }
 
-func (c *conveyor) Recv(output string) (string, error) {
+func (c *conveyer) Recv(output string) (string, error) {
 	c.mu.RLock()
 	channel, exists := c.channels[output]
 	c.mu.RUnlock()

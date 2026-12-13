@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/dashyridze/task-5/pkg/conveyor"
+	"github.com/dashyridze/task-5/pkg/conveyer"
 	"github.com/dashyridze/task-5/pkg/handlers"
 )
 
@@ -16,7 +16,7 @@ const (
 )
 
 func main() {
-	conv := conveyor.New(defaultBufferSize)
+	conv := conveyer.New(defaultBufferSize)
 
 	conv.RegisterDecorator(handlers.PrefixDecoratorFunc, "in", "decorated")
 	conv.RegisterSeparator(handlers.SeparatorFunc, "decorated", []string{"sep1", "sep2"})
