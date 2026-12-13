@@ -3,6 +3,7 @@ package conveyor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 )
 
@@ -26,66 +27,88 @@ type conveyor struct {
 	mu       sync.RWMutex
 }
 
-func New(size int) Conveyor {
+func New(size int) *conveyor {
 	return &conveyor{
 		size:     size,
 		channels: make(map[string]chan string),
+		workers:  nil,
+		mu:       sync.RWMutex{},
 	}
 }
 
 func (c *conveyor) getChan(name string) chan string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if ch, ok := c.channels[name]; ok {
-		return ch
+
+	if channel, exists := c.channels[name]; exists {
+		return channel
 	}
-	ch := make(chan string, c.size)
-	c.channels[name] = ch
-	return ch
+
+	channel := make(chan string, c.size)
+	c.channels[name] = channel
+
+	return channel
 }
 
-func (c *conveyor) RegisterDecorator(fn func(context.Context, chan string, chan string) error, input, output string) {
-	inCh := c.getChan(input)
-	outCh := c.getChan(output)
+func (c *conveyor) RegisterDecorator(
+	fn func(context.Context, chan string, chan string) error,
+	input, output string,
+) {
+	inputChannel := c.getChan(input)
+	outputChannel := c.getChan(output)
+
 	c.workers = append(c.workers, func(ctx context.Context) error {
-		return fn(ctx, inCh, outCh)
+		return fn(ctx, inputChannel, outputChannel)
 	})
 }
 
-func (c *conveyor) RegisterSeparator(fn func(context.Context, chan string, []chan string) error, input string, outputs []string) {
-	inCh := c.getChan(input)
-	outChs := make([]chan string, len(outputs))
-	for i, name := range outputs {
-		outChs[i] = c.getChan(name)
+func (c *conveyor) RegisterSeparator(
+	fn func(context.Context, chan string, []chan string) error,
+	input string, outputs []string,
+) {
+	inputChannel := c.getChan(input)
+	outputChannels := make([]chan string, len(outputs))
+
+	for index, name := range outputs {
+		outputChannels[index] = c.getChan(name)
 	}
+
 	c.workers = append(c.workers, func(ctx context.Context) error {
-		return fn(ctx, inCh, outChs)
+		return fn(ctx, inputChannel, outputChannels)
 	})
 }
 
-func (c *conveyor) RegisterMultiplexer(fn func(context.Context, []chan string, chan string) error, inputs []string, output string) {
-	inChs := make([]chan string, len(inputs))
-	for i, name := range inputs {
-		inChs[i] = c.getChan(name)
+func (c *conveyor) RegisterMultiplexer(
+	fn func(context.Context, []chan string, chan string) error,
+	inputs []string, output string,
+) {
+	inputChannels := make([]chan string, len(inputs))
+
+	for index, name := range inputs {
+		inputChannels[index] = c.getChan(name)
 	}
-	outCh := c.getChan(output)
+
+	outputChannel := c.getChan(output)
+
 	c.workers = append(c.workers, func(ctx context.Context) error {
-		return fn(ctx, inChs, outCh)
+		return fn(ctx, inputChannels, outputChannel)
 	})
 }
 
 func (c *conveyor) Run(ctx context.Context) error {
-	ctx, cancel := context.WithCancel(ctx)
+	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	var wg sync.WaitGroup
+	var waitGroup sync.WaitGroup
+
 	errCh := make(chan error, len(c.workers))
-	wg.Add(len(c.workers))
+	waitGroup.Add(len(c.workers))
 
 	for _, worker := range c.workers {
 		go func(w func(context.Context) error) {
-			defer wg.Done()
-			if err := w(ctx); err != nil {
+			defer waitGroup.Done()
+
+			if err := w(runCtx); err != nil {
 				select {
 				case errCh <- err:
 				default:
@@ -94,47 +117,59 @@ func (c *conveyor) Run(ctx context.Context) error {
 		}(worker)
 	}
 
-	var retErr error
+	var runErr error
+
 	select {
-	case <-ctx.Done():
-		retErr = ctx.Err()
+	case <-runCtx.Done():
+		runErr = runCtx.Err()
 	case err := <-errCh:
-		retErr = err
+		runErr = err
 		cancel()
 	}
 
-	wg.Wait()
+	waitGroup.Wait()
 
 	c.mu.Lock()
-	for _, ch := range c.channels {
-		close(ch)
+	for _, channel := range c.channels {
+		close(channel)
 	}
 	c.mu.Unlock()
 
-	return retErr
+	if runErr != nil {
+		return fmt.Errorf("run error: %w", runErr)
+	}
+
+	return nil
 }
 
 func (c *conveyor) Send(input string, data string) error {
 	c.mu.RLock()
-	ch, ok := c.channels[input]
+	channel, exists := c.channels[input]
 	c.mu.RUnlock()
-	if !ok {
+
+	if !exists {
 		return ErrChanNotFound
 	}
-	ch <- data
+
+	channel <- data
+
 	return nil
 }
 
 func (c *conveyor) Recv(output string) (string, error) {
 	c.mu.RLock()
-	ch, ok := c.channels[output]
+	channel, exists := c.channels[output]
 	c.mu.RUnlock()
-	if !ok {
+
+	if !exists {
 		return "", ErrChanNotFound
 	}
-	val, ok := <-ch
-	if !ok {
+
+	value, isOpen := <-channel
+
+	if !isOpen {
 		return Undefined, nil
 	}
-	return val, nil
+
+	return value, nil
 }
