@@ -3,7 +3,6 @@ package conveyer
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 )
 
@@ -109,12 +108,14 @@ func (c *conveyer) Run(ctx context.Context) error {
 	defer cancel()
 
 	var waitGroup sync.WaitGroup
+
 	errCh := make(chan error, len(c.workers))
 	waitGroup.Add(len(c.workers))
 
 	for _, worker := range c.workers {
 		go func(w func(context.Context) error) {
 			defer waitGroup.Done()
+
 			if err := w(runCtx); err != nil {
 				select {
 				case errCh <- err:
@@ -125,6 +126,7 @@ func (c *conveyer) Run(ctx context.Context) error {
 	}
 
 	done := make(chan struct{})
+
 	go func() {
 		waitGroup.Wait()
 		close(done)
@@ -136,11 +138,14 @@ func (c *conveyer) Run(ctx context.Context) error {
 	case <-done:
 		runErr = nil
 	case <-runCtx.Done():
-		runErr = runCtx.Err()
+		runErr = nil
+
 		<-done
 	case err := <-errCh:
 		runErr = err
+
 		cancel()
+
 		<-done
 	}
 
@@ -151,10 +156,7 @@ func (c *conveyer) Run(ctx context.Context) error {
 	c.mu.Unlock()
 
 	if runErr != nil {
-		if errors.Is(runErr, context.Canceled) {
-			return nil
-		}
-		return fmt.Errorf("run error: %w", runErr)
+		return runErr
 	}
 
 	return nil
