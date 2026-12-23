@@ -23,12 +23,8 @@ func TestGetAddresses(t *testing.T) {
 	t.Parallel()
 
 	testTable := []rowTestSysInfo{
-		{
-			addrs: []string{"00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"},
-		},
-		{
-			errExpected: errWifiExpected,
-		},
+		{addrs: []string{"00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"}},
+		{errExpected: errWifiExpected},
 	}
 
 	for i, row := range testTable {
@@ -47,6 +43,33 @@ func TestGetAddresses(t *testing.T) {
 
 		require.NoError(t, err, "row: %d", i)
 		require.Equal(t, parseMACs(row.addrs), actualAddrs, "row: %d", i)
+	}
+}
+
+func TestGetNames(t *testing.T) {
+	t.Parallel()
+
+	testTable := []rowTestSysInfo{
+		{addrs: []string{"00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"}},
+		{errExpected: errWifiExpected},
+	}
+
+	for i, row := range testTable {
+		mockWifi := NewWiFi(t)
+		wifiService := myWifi.New(mockWifi)
+
+		mockWifi.On("Interfaces").Unset()
+		mockWifi.On("Interfaces").Return(mockIfaces(row.addrs), row.errExpected)
+
+		actualNames, err := wifiService.GetNames()
+		if row.errExpected != nil {
+			require.ErrorIs(t, err, row.errExpected, "row: %d", i)
+
+			continue
+		}
+
+		require.NoError(t, err, "row: %d", i)
+		require.Equal(t, parseNames(row.addrs), actualNames, "row: %d", i)
 	}
 }
 
@@ -82,6 +105,16 @@ func parseMACs(macStr []string) []net.HardwareAddr {
 	}
 
 	return addrs
+}
+
+func parseNames(addrs []string) []string {
+	names := make([]string, 0, len(addrs))
+
+	for i := range addrs {
+		names = append(names, fmt.Sprintf("eth%d", i+1))
+	}
+
+	return names
 }
 
 func parseMAC(macStr string) net.HardwareAddr {
