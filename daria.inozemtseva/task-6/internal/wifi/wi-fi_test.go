@@ -12,18 +12,22 @@ import (
 	myWifi "github.com/dashyridze/task-6/internal/wifi"
 )
 
+var errWifiExpected = errors.New("expected error")
+
 type rowTestSysInfo struct {
 	addrs       []string
 	errExpected error
 }
 
 func TestGetAddresses(t *testing.T) {
+	t.Parallel()
+
 	testTable := []rowTestSysInfo{
 		{
 			addrs: []string{"00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"},
 		},
 		{
-			errExpected: errors.New("expected error"),
+			errExpected: errWifiExpected,
 		},
 	}
 
@@ -35,9 +39,9 @@ func TestGetAddresses(t *testing.T) {
 		mockWifi.On("Interfaces").Return(mockIfaces(row.addrs), row.errExpected)
 
 		actualAddrs, err := wifiService.GetAddresses()
-
 		if row.errExpected != nil {
 			require.ErrorIs(t, err, row.errExpected, "row: %d", i)
+
 			continue
 		}
 
@@ -47,7 +51,7 @@ func TestGetAddresses(t *testing.T) {
 }
 
 func mockIfaces(addrs []string) []*wifi.Interface {
-	var interfaces []*wifi.Interface
+	interfaces := make([]*wifi.Interface, 0, len(addrs))
 
 	for i, addrStr := range addrs {
 		hwAddr := parseMAC(addrStr)
@@ -71,7 +75,7 @@ func mockIfaces(addrs []string) []*wifi.Interface {
 }
 
 func parseMACs(macStr []string) []net.HardwareAddr {
-	var addrs []net.HardwareAddr
+	addrs := make([]net.HardwareAddr, 0, len(macStr))
 
 	for _, addr := range macStr {
 		addrs = append(addrs, parseMAC(addr))
@@ -85,5 +89,6 @@ func parseMAC(macStr string) net.HardwareAddr {
 	if err != nil {
 		return nil
 	}
+
 	return hwAddr
 }

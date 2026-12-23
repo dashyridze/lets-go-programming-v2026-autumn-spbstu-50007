@@ -10,19 +10,31 @@ import (
 	"github.com/dashyridze/task-6/internal/db"
 )
 
-type rowTestDb struct {
+var errExpected = errors.New("expected error")
+
+type rowTestDB struct {
 	names       []string
 	errExpected error
+	scanErr     bool
+	rowsErr     bool
 }
 
 func TestGetNames(t *testing.T) {
-	testTable := []rowTestDb{
+	t.Parallel()
+
+	testTable := []rowTestDB{
 		{
 			names: []string{"Ivan", "Gena228"},
 		},
 		{
-			names:       nil,
-			errExpected: errors.New("expected error"),
+			errExpected: errExpected,
+		},
+		{
+			scanErr: true,
+		},
+		{
+			names:   []string{"Ivan"},
+			rowsErr: true,
 		},
 	}
 
@@ -32,15 +44,24 @@ func TestGetNames(t *testing.T) {
 
 		dbService := db.New(mockDB)
 
-		mock.ExpectQuery("SELECT name FROM users").
-			WillReturnRows(mockDbRows(row.names)).
-			WillReturnError(row.errExpected)
+		switch {
+		case row.errExpected != nil:
+			mock.ExpectQuery("SELECT name FROM users").WillReturnError(row.errExpected)
+		case row.scanErr:
+			rows := sqlmock.NewRows([]string{"name"}).AddRow(nil)
+			mock.ExpectQuery("SELECT name FROM users").WillReturnRows(rows)
+		case row.rowsErr:
+			rows := mockDBRows(row.names).RowError(0, errExpected)
+			mock.ExpectQuery("SELECT name FROM users").WillReturnRows(rows)
+		default:
+			mock.ExpectQuery("SELECT name FROM users").WillReturnRows(mockDBRows(row.names))
+		}
+
 		mock.ExpectClose()
 
 		names, err := dbService.GetNames()
-
-		if row.errExpected != nil {
-			require.ErrorIs(t, err, row.errExpected, "row: %d", i)
+		if row.errExpected != nil || row.scanErr || row.rowsErr {
+			require.Error(t, err, "row: %d", i)
 			require.Nil(t, names, "row: %d", i)
 		} else {
 			require.NoError(t, err, "row: %d", i)
@@ -52,10 +73,11 @@ func TestGetNames(t *testing.T) {
 	}
 }
 
-func mockDbRows(names []string) *sqlmock.Rows {
+func mockDBRows(names []string) *sqlmock.Rows {
 	rows := sqlmock.NewRows([]string{"name"})
 	for _, name := range names {
 		rows = rows.AddRow(name)
 	}
+
 	return rows
 }
